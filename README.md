@@ -6,6 +6,7 @@ This guide will walk you through setting up n8n (queue/worker mode) on your VPS 
 
 - A VPS instance with SSH access
 - Git installed
+- Caddy web server installed on your VPS (as a system service)
 - Basic familiarity with command line operations
 
 ## Setup Steps
@@ -67,7 +68,51 @@ sudo chown -R $USER:$USER ~/n8n/redis-data
 chmod 755 ~/n8n/redis-data
 ```
 
-### 7. Initial n8n Launch
+### 7. Configure Caddy Reverse Proxy
+
+Configure Caddy to reverse proxy to the n8n container. Edit your Caddyfile (typically located at `/etc/caddy/Caddyfile` or `~/Caddyfile`):
+
+```bash
+sudo nano /etc/caddy/Caddyfile
+```
+
+Replace the boilerplate content with the following configuration (replace `your-subdomain` and `your-domain.com` with your actual values from the `.env` file):
+
+```
+subdomain.domain.com {
+	reverse_proxy localhost:5678
+	
+	# Security headers
+	header {
+		# Enable HSTS
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		# Prevent XSS attacks
+		X-Content-Type-Options "nosniff"
+		# Prevent clickjacking
+		X-Frame-Options "SAMEORIGIN"
+		# XSS Protection
+		X-XSS-Protection "1; mode=block"
+	}
+}
+```
+
+**Important:** Replace `subdomain.domain.com` with the actual domain from your `.env` file (format: `${SUBDOMAIN}.${DOMAIN_NAME}`).
+
+After saving the Caddyfile, reload Caddy:
+
+```bash
+sudo systemctl reload caddy
+```
+
+Or if Caddy is running in a different way:
+
+```bash
+sudo caddy reload
+```
+
+Caddy will automatically obtain SSL certificates from Let's Encrypt for your domain.
+
+### 8. Initial n8n Launch
 
 Start n8n for the first time to generate the encryption key:
 
@@ -75,7 +120,7 @@ Start n8n for the first time to generate the encryption key:
 docker compose up -d
 ```
 
-### 8. Get Encryption Key
+### 9. Get Encryption Key
 
 Retrieve the n8n encryption key from the main container:
 
@@ -86,7 +131,7 @@ docker exec -it n8n-n8n-1 sh -c "cat .n8n/config"
 
 Look for the `encryptionKey` value in the output.
 
-### 9. Configure Encryption Key
+### 10. Configure Encryption Key
 
 Update your `.env` file with the encryption key:
 
@@ -95,7 +140,7 @@ Update your `.env` file with the encryption key:
 N8N_ENCRYPTION_KEY=your_encryption_key_here
 ```
 
-### 10. Run n8n in Queue Mode
+### 11. Run n8n in Queue Mode
 
 Spin multiple workers
 
@@ -105,7 +150,7 @@ docker compose up -d --scale n8n-worker=5
 
 This will run n8n in queue mode with 5 worker instances for better performance.
 
-### 11. Set Up Update Script
+### 12. Set Up Update Script
 
 Make the update script executable:
 
@@ -145,6 +190,11 @@ cd n8n && ./update-n8n.sh
 - **Permission issues**: Check directory ownership and permissions
 - **Container failures**: Review logs with `docker compose logs`
 - **Database issues**: Verify Redis data directory permissions
+- **Caddy issues**: 
+  - Check Caddy logs: `sudo journalctl -u caddy -f` or `sudo caddy validate`
+  - Ensure DNS records point to your VPS IP
+  - Verify Caddyfile syntax: `sudo caddy validate --config /etc/caddy/Caddyfile`
+  - Check that n8n container is accessible on localhost:5678
 
 ## Support
 
